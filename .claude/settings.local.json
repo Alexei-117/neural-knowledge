@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell($env:VCPKG_ROOT)",
+      "PowerShell(Get-Command cmake -ErrorAction SilentlyContinue)",
+      "PowerShell(Get-Command ninja -ErrorAction SilentlyContinue)",
+      "PowerShell(cmake -S . -B build/check -G \"Ninja\" -DNK_BUILD_APP=OFF -DNK_BUILD_TESTS=OFF 2>&1)"
+    ]
+  }
+}

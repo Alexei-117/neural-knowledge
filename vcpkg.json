@@ -1,0 +1,19 @@
+{
+  "name": "neural-knowledge",
+  "version-string": "0.1.0",
+  "description": "Spatial, unsupervised, graph-isomorphism neural network simulator (C++20).",
+  "dependencies": [
+    "glfw3",
+    "glad",
+    {
+      "name": "imgui",
+      "features": ["glfw-binding", "opengl3-binding"]
+    },
+    "fmt",
+    "nativefiledialog-extended",
+    {
+      "name": "catch2",
+      "host": false
+    }
+  ]
+}

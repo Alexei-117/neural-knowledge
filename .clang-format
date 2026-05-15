@@ -1,0 +1,34 @@
+---
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: c++20
+ColumnLimit: 100
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+PointerAlignment: Left
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+BinPackArguments: false
+BinPackParameters: false
+BreakBeforeBraces: Attach
+NamespaceIndentation: None
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"neural_knowledge/'
+    Priority: 1
+  - Regex: '^<neural_knowledge/'
+    Priority: 1
+  - Regex: '^".*"'
+    Priority: 2
+  - Regex: '^<[^/]+\.(h|hpp)>'
+    Priority: 4
+  - Regex: '^<.*/.*\.(h|hpp)>'
+    Priority: 3
+  - Regex: '^<.*>'
+    Priority: 5
+SpaceAfterTemplateKeyword: true
+FixNamespaceComments: true
