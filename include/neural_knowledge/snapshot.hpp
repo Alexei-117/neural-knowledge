@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace nk {
@@ -8,7 +9,8 @@ namespace nk {
 struct SnapshotNeuron {
     std::uint32_t slot;
     float         activation;
-    std::uint16_t connection_count;
+    std::uint16_t connection_count;  // out-degree
+    std::uint16_t indegree;          // in-degree
     bool          sensory;
 };
 
@@ -33,6 +35,10 @@ struct Snapshot {
     SnapshotStats                stats{};
     std::vector<SnapshotNeuron>  neurons;
     std::vector<SnapshotEdge>    edges;
+
+    // Output stream: completed lines (newest-last) + the partial current line.
+    std::vector<std::string>     output_lines;
+    std::string                  output_current;
 };
 
 }  // namespace nk

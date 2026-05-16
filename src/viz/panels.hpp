@@ -11,7 +11,7 @@ class SimBridge;
 
 struct PanelState {
     bool        paused           = false;
-    float       tick_rate_hz     = 1000.0f;
+    float       tick_rate_hz     = 100.0f;
     RenderOpts  render_opts{};
 
     StatsRing<600> edge_history;

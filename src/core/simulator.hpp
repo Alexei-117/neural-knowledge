@@ -16,6 +16,7 @@ namespace nk {
 
 class Arena;
 class InputBus;
+class OutputBus;
 class Rng;
 
 class Simulator {
@@ -59,6 +60,7 @@ private:
     SimConfig                                cfg_;
     std::unique_ptr<Arena>                   arena_;
     std::unique_ptr<InputBus>                input_;
+    std::unique_ptr<OutputBus>               output_;
     std::unique_ptr<Rng>                     rng_;
 
     mutable std::shared_ptr<const Snapshot>  published_;

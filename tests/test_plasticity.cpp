@@ -93,7 +93,7 @@ TEST_CASE("Starvation kills a non-sensory neuron after threshold", "[plasticity]
     REQUIRE_FALSE(a.alive(h));
 }
 
-TEST_CASE("Birth at saturation: child appears adjacent with back-edge to parent",
+TEST_CASE("Birth at saturation: empty child appears adjacent to parent",
           "[plasticity]") {
     SimConfig cfg = cfgFor();
     cfg.birth_probability = 1.0f;  // deterministic
@@ -101,7 +101,10 @@ TEST_CASE("Birth at saturation: child appears adjacent with back-edge to parent"
     Rng r(123);
     NeuronHandle parent_h = a.allocateAt(9);  // (1,1)
     Neuron* parent = a.resolve(parent_h);
-    // Manually create N fake peers and connect parent fully to them.
+
+    // Manually saturate the parent: max_connections distinct peers, with
+    // BOTH parent's connection_count AND each peer's indegree set so the
+    // total-degree invariant holds.
     NeuronHandle peers[4];
     for (int i = 0; i < cfg.max_connections; ++i) {
         peers[i] = a.allocateAt(static_cast<std::uint32_t>(20 + i));
@@ -110,26 +113,30 @@ TEST_CASE("Birth at saturation: child appears adjacent with back-edge to parent"
     parent->connection_count = cfg.max_connections;
     for (int i = 0; i < cfg.max_connections; ++i) {
         parent->connections[i] = Connection{peers[i], 0.5f, 0, 0};
+        a.resolve(peers[i])->indegree = 1;
     }
     const std::uint32_t before = a.liveCount();
     birthPass(a, cfg, r);
     REQUIRE(a.liveCount() == before + 1);
 
-    // The newborn should be adjacent to parent and connect back at 0.10.
+    // The child must exist adjacent to the parent and start EMPTY — giving
+    // it a back-edge would push the saturated parent past max_connections.
     bool found_child = false;
     a.forEachLive([&](NeuronHandle h, const Neuron& n) {
         if (h == parent_h) return;
-        // Adjacent (Chebyshev 1) to parent_h's slot?
         const int dr = a.row(h.slot) - a.row(parent_h.slot);
         const int dc = a.col(h.slot) - a.col(parent_h.slot);
-        if (std::abs(dr) <= 1 && std::abs(dc) <= 1
-            && n.connection_count == 1
-            && n.connections[0].peer == parent_h
-            && n.connections[0].strength == cfg.initial_strength) {
+        const bool adjacent = std::abs(dr) <= 1 && std::abs(dc) <= 1;
+        // Skip the pre-existing peers we placed at slot 20+i.
+        if (!adjacent) return;
+        if (n.connection_count == 0 && n.indegree == 0) {
             found_child = true;
         }
     });
     REQUIRE(found_child);
+    // Parent's bookkeeping is unchanged by birth.
+    REQUIRE(a.resolve(parent_h)->connection_count == cfg.max_connections);
+    REQUIRE(a.resolve(parent_h)->indegree == 0);
 }
 
 TEST_CASE("Movement preserves edge identity via peer notification", "[plasticity]") {

@@ -59,7 +59,7 @@ void buildSnapshot(const Arena&     arena,
     arena.forEachLive([&](NeuronHandle h, const Neuron& n) {
         slot_to_dense.emplace(h.slot, static_cast<std::uint32_t>(out.neurons.size()));
         out.neurons.push_back(SnapshotNeuron{
-            h.slot, n.activation, n.connection_count, n.sensory
+            h.slot, n.activation, n.connection_count, n.indegree, n.sensory
         });
     });
 

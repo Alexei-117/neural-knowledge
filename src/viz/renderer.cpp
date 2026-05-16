@@ -38,14 +38,16 @@ void main() {
     float r2 = dot(v_uv, v_uv);
     if (r2 > 1.0) discard;
     float t = clamp(v_t, 0.0, 1.0);
-    // Dark base (visible against the dark background) -> bright yellow.
-    vec3 dark   = vec3(0.10, 0.10, 0.12);
+    // Dark base anchor: clearly distinct from the (0.05, 0.05, 0.08)
+    // background so neurons with total-degree 0 still read as dots.
+    vec3 dark   = vec3(0.30, 0.30, 0.36);
     vec3 mid    = vec3(0.85, 0.45, 0.05);
     vec3 bright = vec3(1.00, 0.95, 0.15);
     vec3 c = (t < 0.5)
         ? mix(dark, mid, t * 2.0)
         : mix(mid, bright, (t - 0.5) * 2.0);
-    float edge_soft = smoothstep(1.0, 0.80, r2);
+    // 1.0 in the center, fading to 0 at the disk edge.
+    float edge_soft = 1.0 - smoothstep(0.7, 1.0, r2);
     frag = vec4(c, edge_soft);
 }
 )";
@@ -177,9 +179,16 @@ void Renderer::render(const Snapshot&   snap,
 
     const auto mvp = cam.matrix();
 
+    // ImGui's OpenGL backend leaves GL_SCISSOR_TEST behind on some drivers
+    // even though it tries to restore state. Force a known-good baseline.
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_DEPTH_TEST);
+    glBlendEquation(GL_FUNC_ADD);
 
     // ----- Edges as extruded triangle quads -----------------------------
     if (opts.draw_edges && !snap.edges.empty()) {
@@ -250,8 +259,10 @@ void Renderer::render(const Snapshot&   snap,
             const auto& n = snap.neurons[i];
             const float x = static_cast<float>(n.slot % snap.grid_width);
             const float y = static_cast<float>(n.slot / snap.grid_width);
-            const float intensity = std::clamp(
-                static_cast<float>(n.connection_count) / denom, 0.0f, 1.0f);
+            // Total degree (in + out) under the strict-clamp invariant.
+            const float total = static_cast<float>(n.connection_count) +
+                                static_cast<float>(n.indegree);
+            const float intensity = std::clamp(total / denom, 0.0f, 1.0f);
             insts.push_back({x, y, intensity});
         }
         glBindVertexArray(neuron_vao_);
@@ -267,6 +278,32 @@ void Renderer::render(const Snapshot&   snap,
 
     glBindVertexArray(0);
     glUseProgram(0);
+
+    // Cheap periodic diagnostic. Helps confirm what the renderer is
+    // actually being asked to draw vs what the user is seeing on screen.
+    static int frame_counter = 0;
+    if (++frame_counter >= 120) {  // ~2 seconds at 60 fps
+        frame_counter = 0;
+        const std::size_t want_neurons = snap.neurons.size();
+        const std::size_t want_edges   = snap.edges.size();
+        const std::size_t drew_neurons =
+            std::min<std::size_t>(want_neurons,
+                                  static_cast<std::size_t>(max_neurons_));
+        const std::size_t drew_edges =
+            std::min<std::size_t>(want_edges,
+                                  static_cast<std::size_t>(max_edges_));
+        GLenum err = glGetError();
+        std::fprintf(stdout,
+            "[renderer] snap.live=%u snap.neurons=%zu snap.edges=%zu  "
+            "buf_max_neurons=%d buf_max_edges=%d  "
+            "drew_neurons=%zu drew_edges=%zu  glGetError=0x%04x\n",
+            snap.stats.live_neurons,
+            want_neurons, want_edges,
+            max_neurons_, max_edges_,
+            drew_neurons, drew_edges,
+            static_cast<unsigned>(err));
+        std::fflush(stdout);
+    }
 }
 
 }  // namespace nk::viz

@@ -77,10 +77,15 @@ void Arena::free(NeuronHandle h) {
     Slot& s = slots_[h.slot];
     Neuron& n = s.neuron;
 
-    // Notify every live peer: drop back-edges pointing to this handle.
+    // Notify every live peer of every outgoing edge:
+    //   - this neuron was the SOURCE of an edge whose TARGET was the peer, so
+    //     the peer loses one incoming → peer.indegree--
+    //   - the peer may also have a reciprocal outgoing edge back to us;
+    //     `removeBackEdgeFrom` strips it (peer.connection_count--).
     for (std::uint16_t k = 0; k < n.connection_count; ++k) {
         const Connection& c = n.connections[k];
         if (auto* peer = resolve(c.peer)) {
+            if (peer->indegree > 0) --peer->indegree;
             removeBackEdgeFrom(*peer, h);
         }
     }

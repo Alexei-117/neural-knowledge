@@ -2,6 +2,7 @@
 
 #include "arena.hpp"
 #include "input_bus.hpp"
+#include "output_bus.hpp"
 #include "plasticity.hpp"
 #include "propagation.hpp"
 #include "rng.hpp"
@@ -20,6 +21,7 @@ Simulator::Simulator(SimConfig cfg)
     : cfg_(cfg),
       arena_(std::make_unique<Arena>(cfg)),
       input_(std::make_unique<InputBus>(cfg)),
+      output_(std::make_unique<OutputBus>(cfg)),
       rng_(std::make_unique<Rng>(cfg.seed)) {
     seedInitialPopulation();
     // Publish an empty initial snapshot so any UI that loads early sees
@@ -35,16 +37,30 @@ Simulator::~Simulator() {
 }
 
 void Simulator::seedInitialPopulation() {
-    // Allocate sensory band first at fixed slot indices.
-    const std::uint32_t band = std::min(cfg_.sensory_band_size,
-                                        cfg_.arena_capacity());
-    for (std::uint32_t i = 0; i < band; ++i) {
+    // 1) Sensory band at the START of the arena.
+    const std::uint32_t sband = std::min(cfg_.sensory_band_size,
+                                         cfg_.arena_capacity());
+    for (std::uint32_t i = 0; i < sband; ++i) {
         const NeuronHandle h = arena_->allocateAt(i);
         if (Neuron* n = arena_->resolve(h)) {
             n->sensory = true;
         }
     }
-    // Then scatter the remaining target population randomly.
+    // 2) Output band at the END of the arena (if it fits alongside sensory).
+    const std::uint32_t oband =
+        (cfg_.output_band_size > 0 &&
+         cfg_.arena_capacity() >= sband + cfg_.output_band_size)
+            ? cfg_.output_band_size : 0u;
+    if (oband > 0) {
+        const std::uint32_t out_start = cfg_.arena_capacity() - oband;
+        for (std::uint32_t i = 0; i < oband; ++i) {
+            const NeuronHandle h = arena_->allocateAt(out_start + i);
+            if (Neuron* n = arena_->resolve(h)) {
+                n->is_output = true;
+            }
+        }
+    }
+    // 3) Random fill until target population is met (or arena is full).
     const std::uint32_t already = arena_->liveCount();
     const std::uint32_t want = (cfg_.target_active_neurons > already)
         ? (cfg_.target_active_neurons - already)
@@ -89,9 +105,10 @@ void Simulator::drainCommands() {
             } else if constexpr (std::is_same_v<T, CmdLoadInput>) {
                 input_->feed(std::span<const std::byte>(c.bytes));
             } else if constexpr (std::is_same_v<T, CmdReset>) {
-                arena_ = std::make_unique<Arena>(cfg_);
-                input_ = std::make_unique<InputBus>(cfg_);
-                rng_   = std::make_unique<Rng>(cfg_.seed);
+                arena_  = std::make_unique<Arena>(cfg_);
+                input_  = std::make_unique<InputBus>(cfg_);
+                output_ = std::make_unique<OutputBus>(cfg_);
+                rng_    = std::make_unique<Rng>(cfg_.seed);
                 seedInitialPopulation();
                 tick_.store(0, std::memory_order_release);
             }
@@ -134,9 +151,18 @@ void Simulator::step() {
         birthPass(*arena_, cfg_, r);
     }
 
+    // Output band poll — reads the just-computed activations on the output
+    // band BEFORE the swap (so we observe this tick's activations directly).
+    output_->poll(*arena_, cfg_, t + 1);
+
     // Phase 11: snapshot.
     auto snap = std::make_shared<Snapshot>();
     buildSnapshot(*arena_, cfg_, t + 1, *snap);
+    {
+        const auto& lines = output_->lines();
+        snap->output_lines.assign(lines.begin(), lines.end());
+        snap->output_current = output_->currentLine();
+    }
     {
         std::lock_guard<std::mutex> lk(published_mtx_);
         published_ = snap;

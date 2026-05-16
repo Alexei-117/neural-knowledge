@@ -1,6 +1,7 @@
 add_library(neural_knowledge_core STATIC
     arena.cpp
     input_bus.cpp
+    output_bus.cpp
     propagation.cpp
     plasticity.cpp
     rng.cpp

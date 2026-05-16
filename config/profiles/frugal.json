@@ -1,0 +1,44 @@
+{
+  "_profile": "frugal — sparse, edges fade fast, short-lived structures. Roughly 15% occupancy.",
+
+  "grid_width": 100,
+  "grid_height": 100,
+  "target_active_neurons": 1500,
+  "max_connections": 4,
+  "neighbor_radius": 2,
+
+  "initial_strength": 0.10,
+  "hebbian_eta": 0.03,
+  "hebbian_decay": 0.020,
+  "fire_threshold": 0.45,
+  "strength_prune_eps": 0.01,
+
+  "propagation_gain": 0.45,
+  "activation_decay": 0.70,
+
+  "isolation_tick_threshold": 80,
+  "starvation_tick_threshold": 60,
+  "isolation_component_max": 3,
+  "isolation_bfs_period": 16,
+  "isolation_bfs_sample": 96,
+  "isolation_bfs_max_depth": 3,
+
+  "movement_base_rate": 0.12,
+  "movement_max_step": 3,
+  "birth_probability": 0.08,
+  "birth_radius": 1,
+
+  "sensory_band_size": 64,
+  "input_bytes_per_tick": 32,
+
+  "output_band_size": 95,
+  "output_fire_threshold": 0.60,
+  "output_cooldown_ticks": 20,
+  "output_char_offset": 32,
+  "output_line_width": 64,
+  "output_max_lines": 8,
+
+  "worker_threads": 4,
+  "seed": 12648430,
+  "deterministic": true
+}

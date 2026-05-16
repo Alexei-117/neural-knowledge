@@ -75,6 +75,30 @@ bool drawControlPanel(SimBridge&      bridge,
         }
     }
 
+    // ----- Output stream -----------------------------------------------
+    if (ImGui::CollapsingHeader("Output stream", ImGuiTreeNodeFlags_DefaultOpen)) {
+        const float line_h = ImGui::GetTextLineHeightWithSpacing();
+        const float h = line_h * 9.0f + 4.0f;  // 8 lines + current + a little padding
+        ImGui::BeginChild("output_text",
+                          ImVec2(0, h),
+                          true,
+                          ImGuiWindowFlags_HorizontalScrollbar);
+        if (snap.output_lines.empty() && snap.output_current.empty()) {
+            ImGui::TextDisabled("(no output yet)");
+        } else {
+            for (const auto& line : snap.output_lines) {
+                ImGui::TextUnformatted(line.c_str());
+            }
+            // Show the still-filling current line with a trailing cursor.
+            if (!snap.output_current.empty()) {
+                ImGui::Text("%s_", snap.output_current.c_str());
+            } else {
+                ImGui::TextUnformatted("_");
+            }
+        }
+        ImGui::EndChild();
+    }
+
     // ----- History plots ------------------------------------------------
     if (ImGui::CollapsingHeader("History")) {
         state.edge_history     .push(static_cast<float>(snap.stats.edge_count));

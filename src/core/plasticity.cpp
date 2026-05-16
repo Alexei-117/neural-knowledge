@@ -8,6 +8,16 @@
 
 namespace nk {
 
+namespace {
+
+// Strict total-degree budget (in + out) for a neuron under max_connections.
+inline bool atDegreeCap(const Neuron& n, std::uint16_t max_conn) noexcept {
+    return static_cast<unsigned>(n.connection_count) +
+           static_cast<unsigned>(n.indegree) >= max_conn;
+}
+
+}  // namespace
+
 bool alreadyConnected(const Neuron& n, NeuronHandle peer) noexcept {
     for (std::uint16_t k = 0; k < n.connection_count; ++k) {
         if (n.connections[k].peer == peer) return true;
@@ -19,9 +29,15 @@ void pruneConnections(Arena& arena, const SimConfig& cfg) {
     arena.forEachLive([&](NeuronHandle /*h*/, Neuron& n) {
         for (std::uint16_t k = 0; k < n.connection_count;) {
             Connection& c = n.connections[k];
-            const bool dead_peer = (arena.resolve(c.peer) == nullptr);
+            Neuron* peer = arena.resolve(c.peer);
+            const bool dead_peer = (peer == nullptr);
             const bool weak      = (c.strength <= cfg.strength_prune_eps);
             if (dead_peer || weak) {
+                // Removing this outgoing edge means the live peer (if any)
+                // loses one incoming.
+                if (!dead_peer && peer->indegree > 0) {
+                    --peer->indegree;
+                }
                 n.connections[k] = n.connections[n.connection_count - 1u];
                 n.connection_count = static_cast<std::uint16_t>(n.connection_count - 1u);
             } else {
@@ -36,7 +52,8 @@ void attemptConnect(Arena& arena, const SimConfig& cfg, Rng& rng) {
     candidates.reserve(32);
 
     arena.forEachLive([&](NeuronHandle h, Neuron& n) {
-        if (n.connection_count >= cfg.max_connections) return;
+        // Total-degree gate on the source.
+        if (atDegreeCap(n, cfg.max_connections)) return;
         candidates.clear();
         arena.neighbors(h.slot, cfg.neighbor_radius, candidates);
         if (candidates.empty()) return;
@@ -44,13 +61,17 @@ void attemptConnect(Arena& arena, const SimConfig& cfg, Rng& rng) {
         for (const NeuronHandle cand : candidates) {
             if (cand == h) continue;
             if (alreadyConnected(n, cand)) continue;
-            const Neuron* peer = arena.resolve(cand);
+            Neuron* peer = arena.resolve(cand);
             if (!peer) continue;
-            if (peer->connection_count >= cfg.max_connections) continue;
-            // Mint connection at exact initial strength.
+            // Total-degree gate on the target — adding this edge would
+            // bump peer.indegree, so peer must have at least one unit of
+            // headroom right now.
+            if (atDegreeCap(*peer, cfg.max_connections)) continue;
+            // Mint and accumulate both endpoints' counters.
             n.connections[n.connection_count] =
                 Connection{cand, cfg.initial_strength, 0, 0};
             n.connection_count = static_cast<std::uint16_t>(n.connection_count + 1u);
+            peer->indegree    = static_cast<std::uint16_t>(peer->indegree + 1u);
             break;
         }
     });
@@ -58,16 +79,12 @@ void attemptConnect(Arena& arena, const SimConfig& cfg, Rng& rng) {
 
 namespace {
 
-// Depth-bounded BFS. Returns reachable count (excluding the source) capped at
-// `cap` for early-exit.
 std::uint32_t bfsBounded(const Arena& arena,
                          NeuronHandle start,
                          std::uint16_t max_depth,
                          std::uint16_t cap) {
     if (!arena.alive(start)) return 0;
 
-    // Small open/closed set; reachable component is expected to be tiny if
-    // the neuron is isolated, larger otherwise (we stop early).
     std::vector<NeuronHandle> frontier;
     std::vector<NeuronHandle> next_frontier;
     std::vector<NeuronHandle> visited;
@@ -104,14 +121,14 @@ std::uint32_t bfsBounded(const Arena& arena,
 }  // namespace
 
 void updateIsolation(Arena& arena, const SimConfig& cfg, Rng& rng, std::uint64_t tick) {
-    // Cheap per-tick starvation counter.
     arena.forEachLive([&](NeuronHandle, Neuron& n) {
-        if (n.sensory) {
+        if (n.sensory || n.is_output) {
             n.starvation_ticks = 0;
-            n.isolation_ticks = 0;
+            n.isolation_ticks  = 0;
             return;
         }
-        if (n.connection_count == 0) {
+        // Starvation = no edges of either direction touching this neuron.
+        if (n.connection_count == 0 && n.indegree == 0) {
             ++n.starvation_ticks;
         } else {
             n.starvation_ticks = 0;
@@ -127,7 +144,7 @@ void updateIsolation(Arena& arena, const SimConfig& cfg, Rng& rng, std::uint64_t
 
     for (NeuronHandle h : sample) {
         Neuron* n = arena.resolve(h);
-        if (!n || n->sensory) continue;
+        if (!n || n->sensory || n->is_output) continue;
         const std::uint16_t cap = static_cast<std::uint16_t>(cfg.isolation_component_max + 1u);
         const std::uint32_t reach = bfsBounded(arena, h, cfg.isolation_bfs_max_depth, cap);
         if (reach <= cfg.isolation_component_max) {
@@ -142,19 +159,21 @@ void movementStep(Arena& arena, const SimConfig& cfg, Rng& rng) {
     std::vector<std::uint32_t> empties;
     empties.reserve(32);
 
-    // Collect handles first so we don't iterate while moving slots around.
     std::vector<NeuronHandle> to_visit;
     to_visit.reserve(arena.liveCount());
     arena.forEachLive([&](NeuronHandle h, Neuron& n) {
-        if (n.sensory) return;
+        if (n.sensory || n.is_output) return;
         to_visit.push_back(h);
     });
 
     for (NeuronHandle h : to_visit) {
         Neuron* n = arena.resolve(h);
         if (!n) continue;
-        const float frac = static_cast<float>(n->connection_count)
-                         / static_cast<float>(cfg.max_connections);
+        // Move probability scales by free total-degree budget (so saturated
+        // neurons stay put).
+        const float total = static_cast<float>(n->connection_count) +
+                            static_cast<float>(n->indegree);
+        const float frac = total / static_cast<float>(std::max<std::uint16_t>(1, cfg.max_connections));
         const float p_move = std::clamp(1.0f - frac, 0.05f, 0.95f) * cfg.movement_base_rate;
         if (rng.uniform() >= p_move) continue;
 
@@ -169,7 +188,7 @@ void movementStep(Arena& arena, const SimConfig& cfg, Rng& rng) {
 void deathPass(Arena& arena, const SimConfig& cfg) {
     std::vector<NeuronHandle> doomed;
     arena.forEachLive([&](NeuronHandle h, Neuron& n) {
-        if (n.sensory) return;
+        if (n.sensory || n.is_output) return;
         if (n.starvation_ticks > cfg.starvation_tick_threshold
          || n.isolation_ticks  > cfg.isolation_tick_threshold) {
             doomed.push_back(h);
@@ -184,10 +203,11 @@ void birthPass(Arena& arena, const SimConfig& cfg, Rng& rng) {
     std::vector<std::uint32_t> empties;
     empties.reserve(8);
 
+    // Trigger: parent is at its total-degree cap (in + out == max).
     std::vector<NeuronHandle> parents;
     parents.reserve(64);
     arena.forEachLive([&](NeuronHandle h, Neuron& n) {
-        if (n.connection_count == cfg.max_connections) {
+        if (atDegreeCap(n, cfg.max_connections)) {
             parents.push_back(h);
         }
     });
@@ -196,7 +216,7 @@ void birthPass(Arena& arena, const SimConfig& cfg, Rng& rng) {
         if (rng.uniform() >= cfg.birth_probability) continue;
         const Neuron* parent = arena.resolve(parent_h);
         if (!parent) continue;
-        if (parent->connection_count != cfg.max_connections) continue;
+        if (!atDegreeCap(*parent, cfg.max_connections)) continue;
 
         empties.clear();
         arena.emptyNeighbors(parent_h.slot, cfg.birth_radius, empties);
@@ -205,12 +225,9 @@ void birthPass(Arena& arena, const SimConfig& cfg, Rng& rng) {
         const std::uint32_t target = empties[rng.below(static_cast<std::uint32_t>(empties.size()))];
         const NeuronHandle child_h = arena.allocateAt(target);
         if (child_h.isNull()) continue;
-
-        // Re-resolve parent (allocateAt does not invalidate other slots; defensive).
-        Neuron* child = arena.resolve(child_h);
-        if (!child) continue;
-        child->connections[0] = Connection{parent_h, cfg.initial_strength, 0, 0};
-        child->connection_count = 1;
+        // Child is born empty: giving it a back-edge to a saturated parent
+        // would violate the strict total-degree invariant. It will form its
+        // own connections through normal attemptConnect on subsequent ticks.
     }
 }
 

@@ -1,0 +1,44 @@
+{
+  "_profile": "dense — many connections, persistent hubs, fast lock-in. Roughly 50% occupancy.",
+
+  "grid_width": 100,
+  "grid_height": 100,
+  "target_active_neurons": 5000,
+  "max_connections": 16,
+  "neighbor_radius": 3,
+
+  "initial_strength": 0.15,
+  "hebbian_eta": 0.08,
+  "hebbian_decay": 0.002,
+  "fire_threshold": 0.25,
+  "strength_prune_eps": 0.005,
+
+  "propagation_gain": 0.70,
+  "activation_decay": 0.92,
+
+  "isolation_tick_threshold": 500,
+  "starvation_tick_threshold": 400,
+  "isolation_component_max": 4,
+  "isolation_bfs_period": 64,
+  "isolation_bfs_sample": 96,
+  "isolation_bfs_max_depth": 5,
+
+  "movement_base_rate": 0.02,
+  "movement_max_step": 2,
+  "birth_probability": 0.20,
+  "birth_radius": 1,
+
+  "sensory_band_size": 64,
+  "input_bytes_per_tick": 64,
+
+  "output_band_size": 95,
+  "output_fire_threshold": 0.50,
+  "output_cooldown_ticks": 8,
+  "output_char_offset": 32,
+  "output_line_width": 80,
+  "output_max_lines": 8,
+
+  "worker_threads": 4,
+  "seed": 12648430,
+  "deterministic": true
+}

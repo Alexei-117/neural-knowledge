@@ -65,10 +65,33 @@ slider (1–10,000 ticks/sec, log scale), `Load input bytes…` (any file),
 
 ## Configuration
 
-All simulation knobs are in
+Live tuning happens through
+[`config/sim_config.json`](config/sim_config.json) — the app auto-loads it
+on startup. Five preset profiles live in
+[`config/profiles/`](config/profiles/) covering balanced, dense, frugal,
+chaotic, and stable dynamics; switch with `--profile <name>` instead of
+hand-editing:
+
+```powershell
+.\build\msvc-x64-release\src\app\neural_knowledge.exe --profile dense
+.\build\msvc-x64-release\src\app\neural_knowledge.exe --profile frugal
+.\build\msvc-x64-release\src\app\neural_knowledge.exe --config C:\my-experiments\fast.json
+```
+
+Any field in a JSON can be omitted; missing fields fall back to the
+defaults in
 [`include/neural_knowledge/sim_config.hpp`](include/neural_knowledge/sim_config.hpp).
-Defaults target a 100×100 grid, 2,000 active neurons, 16 max connections per
-neuron, ≥ 200 ticks/sec on a modern desktop.
+Every field — its meaning, sensible ranges, and what happens at extremes
+— is documented in [`config/README.md`](config/README.md).
+
+### Input and output
+
+Bytes flow into a **sensory band** at the top-left of the grid (slots
+`[0, sensory_band_size)`). Bytes flow out of an **output band** at the
+bottom-right: each output neuron maps to one fixed printable character,
+and when its activation crosses `output_fire_threshold` it emits that
+character into a scrolling text buffer (eight lines, oldest scrolls off).
+The text appears live in the "Output stream" panel.
 
 ## Project layout
 
